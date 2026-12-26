@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MIN, ageMonths, baseWindow, checkSleep, defaultNaps, guessType, learn, predict, windowRange } from '../public/predict.js';
+import { MIN, ageMonths, baseWindow, checkSleep, defaultNaps, guessType, learn, napDays, napRange, predict, suggestNaps, windowRange } from '../public/predict.js';
 
 const t = (h, m = 0, day = 15) => new Date(2026, 5, day, h, m).getTime();
 const ymd = (monthsOld) => {
@@ -148,4 +148,63 @@ test('a nap missed until evening becomes bedtime', () => {
 
 test('an implausibly long awake stretch asks for the missing sleep', () => {
   assert.equal(predict({ ...make(4), anchor: { at: t(13), naps: 0 } }, t(19, 40)).status, 'stale');
+});
+
+// One full day per entry, ending on the night before `t(12)`.
+const week = (months, counts, child) => {
+  const first = 15 - counts.length, sleeps = [sleep('night', t(19, 30, first - 1), t(7, 0, first))];
+  counts.forEach((count, i) => {
+    const d = first + i;
+    for (let k = 0; k < count; k++) {
+      const at = t(7, 0, d) + ((k + 1) * 12.5 * 60 * MIN) / (count + 1) - 30 * MIN;
+      sleeps.push(sleep('nap', at, at + 60 * MIN));
+    }
+    sleeps.push(sleep('night', t(19, 30, d), t(7, 0, d + 1)));
+  });
+  return make(months, sleeps, child);
+};
+
+test('the default nap count is always inside the usual range', () => {
+  assert.equal(napRange(2), null);
+  for (let m = 4; m < 48; m += 0.25) {
+    const { lo, hi } = napRange(m), n = defaultNaps(m);
+    assert.ok(n >= lo && n <= hi, `${m} months: ${n} not in ${lo}-${hi}`);
+  }
+});
+
+test('offers a new nap count once full days agree', () => {
+  const s = suggestNaps(week(13, [1, 1, 2, 1, 1]), t(12));
+  assert.deepEqual(s, { count: 1, days: 4, of: 5, current: 2, usual: true });
+});
+
+test('makes no offer for a match, a mixed week or too few days', () => {
+  assert.equal(suggestNaps(week(13, [2, 2, 2, 2, 2]), t(12)), null);
+  assert.equal(suggestNaps(week(13, [1, 2, 1, 2, 1, 1]), t(12)), null);
+  assert.equal(suggestNaps(week(13, [1, 1, 1]), t(12)), null);
+});
+
+test('flags a count outside the usual range', () => {
+  assert.equal(suggestNaps(week(10, [3, 3, 3, 3]), t(12)).usual, false);
+});
+
+test('a declined offer stays away for two weeks', () => {
+  const s = week(13, [1, 1, 1, 1, 1]);
+  assert.ok(suggestNaps(s, t(12)));
+  assert.equal(suggestNaps({ ...s, keep: { count: 1, at: t(11) } }, t(12)), null);
+  assert.ok(suggestNaps({ ...s, keep: { count: 2, at: t(11) } }, t(12)));
+});
+
+test('days with a likely missing nap or an unlogged night are not counted', () => {
+  assert.deepEqual(napDays(week(6, [3, 1, 3]), t(12)), [3, 3]);
+  const s = week(9, [2, 2, 2]);
+  s.sleeps = s.sleeps.filter((x) => x.start !== t(19, 30, 13));
+  assert.deepEqual(napDays(s, t(12)), [2]);
+});
+
+test('night wakings do not split or end a day', () => {
+  const s = week(9, [2, 2]);
+  const last = s.sleeps.find((x) => x.start === t(19, 30, 13));
+  last.end = t(2, 0, 14);
+  s.sleeps.push(sleep('night', t(2, 30, 14), t(7, 0, 14)));
+  assert.deepEqual(napDays(s, t(12)), [2, 2]);
 });

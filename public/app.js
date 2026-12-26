@@ -1,4 +1,4 @@
-import { MIN, ageMonths, checkSleep, dayFloor, defaultNaps, guessType, predict, windowRange } from './predict.js';
+import { MIN, ageMonths, checkSleep, dayFloor, defaultNaps, guessType, napRange, predict, suggestNaps, windowRange } from './predict.js';
 import * as store from './store.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -89,12 +89,27 @@ function headline(p, now) {
   return [kind === 'bed' ? 'Bedtime' : p.next.extra ? 'Short extra nap' : 'Next nap', clock(round5(at)), when, `Best from ${clock(round5(from))} to ${clock(round5(to))}`];
 }
 
+const usualNaps = (months) => {
+  const r = napRange(months);
+  if (!r) return 'There is no set number of naps at this age.';
+  return `${r.lo === r.hi ? r.lo : `${r.lo} to ${r.hi}`} ${r.hi === 1 ? 'nap' : 'naps'} a day is usual at this age.`;
+};
+
+function napOffer(now) {
+  const s = suggestNaps(state, now);
+  if (!s) return '';
+  const name = esc(state.child.name);
+  return `<div class="notice"><h2>Switch to ${plural(s.count, 'nap')} a day?</h2>
+    <p style="margin-top:6px">${name} took ${plural(s.count, 'nap')} on ${s.days} of the last ${s.of} fully logged days. The forecast is planning for ${s.current}.${s.usual ? '' : ' That is outside the usual range at this age, so check that every nap was logged.'}</p>
+    <div class="row" style="margin-top:12px"><button class="alt" data-do="naps-switch">Switch to ${s.count}</button><button class="alt" data-do="naps-keep">Keep ${s.current}</button></div></div>`;
+}
+
 function reasons(p) {
   const { name } = state.child;
   const items = [];
   items.push(['Age', `${rough(p.range.lo)} to ${rough(p.range.hi)} awake`, `The typical range between sleeps at ${p.months < 3 ? plural(Math.round(p.months * 4.35), 'week') : plural(Math.floor(p.months), 'month')}${state.child.due ? ', counted from the due date if early' : ''}.`]);
   items.push(['Last wake-up', clock(p.lastWake ?? p.wakeAt), `The next sleep is ${span(p.next.window)} of awake time${p.next.kind === 'bed' ? ', nudged toward usual bedtime' : ' after this'}.`]);
-  items.push(['Naps', `${p.done} of ${p.naps} done`, state.child.naps ? 'The daily number you chose.' : 'The usual number at this age. You can change it under Child.']);
+  items.push(['Naps', `${p.done} of ${p.naps} done`, `${usualNaps(p.months)} ${state.child.naps ? `You chose ${p.naps}.` : `The forecast starts from ${p.naps}. You can change it under Child.`}`]);
   if (p.next.short) items.push(['Short nap', 'Sooner', `The last nap was only ${span(p.lastNap)}, so the next sleep comes a little earlier.`]);
   if (p.next.early) items.push(['Late in the day', 'Skipping a nap', 'Another nap now would push bedtime too late.']);
   const pct = Math.round((p.factor - 1) * 100);
@@ -124,6 +139,7 @@ function renderToday() {
       <div class="row chips">${[5, 10, 15].map((m) => `<button class="alt" ${asleep ? `aria-label="Start ${m} minutes earlier"` : ""} data-do="${asleep ? 'back' : 'ago'}-${m}">${asleep ? `−${m} min` : `${m} min ago`}</button>`).join('')}</div>
       <div class="row">${asleep ? '<button class="alt" data-do="edit-active">Set exact times</button>' : '<button class="alt" data-do="add">Log a past sleep</button>'}</div>
     </div>
+    ${napOffer(now)}
     ${state.sample ? '<p class="notice">You are looking at sample data. <button class="link" data-do="reset">Set up your own baby</button></p>' : ''}
     ${store.persistent ? '' : '<p class="notice">This browser is blocking storage, so the log will be lost when you close the page.</p>'}
     ${p.next && p.status === 'awake' ? `<section><h2>Why ${clock(round5(p.next.at))}</h2><ul class="why">${reasons(p).map(([a, b, c]) => `<li><b>${esc(a)}</b><b>${esc(b)}</b><span>${esc(c)}</span></li>`).join('')}</ul></section>` : ''}
@@ -210,8 +226,8 @@ function renderTrends() {
 
 /* ---------- Child ---------- */
 
-const napPicker = (chosen, auto) => `<fieldset><legend>Naps a day</legend><div class="pick">${[0, 1, 2, 3, 4, 5, 6].map((n) =>
-  `<label${n ? '' : ' class="wide"'}><input type="radio" name="naps" value="${n}" ${n === chosen ? 'checked' : ''}><span>${n || (auto ? `By age (${auto})` : 'By age')}</span></label>`).join('')}</div></fieldset>`;
+const napPicker = (chosen, auto, note = '') => `<fieldset><legend>Naps a day</legend><div class="pick">${[0, 1, 2, 3, 4, 5, 6].map((n) =>
+  `<label${n ? '' : ' class="wide"'}><input type="radio" name="naps" value="${n}" ${n === chosen ? 'checked' : ''}><span>${n || (auto ? `By age (${auto})` : 'By age')}</span></label>`).join('')}</div>${note ? `<small>${note}</small>` : ''}</fieldset>`;
 
 const childFields = (c, today) => `
   <label>Name<input name="name" id="f-name" required maxlength="40" autocomplete="off" value="${esc(c.name)}"></label>
@@ -226,10 +242,10 @@ function renderChild() {
     <p style="margin-top:10px">${ageText(c.birth, now)}. Typically awake ${rough(r.lo)} to ${rough(r.hi)} between sleeps.</p>
     <form id="child">${childFields(c, ymd(now))}
       <label>Due date, if born early<input name="due" id="f-due" type="date" value="${c.due}"><small>Three or more weeks early, sleep timing is counted from the due date.</small></label>
-      ${napPicker(c.naps, defaultNaps(months))}${clockFields(c)}
+      ${napPicker(c.naps, defaultNaps(months), `${usualNaps(months)} Children differ, so pick what fits yours.`)}${clockFields(c)}
       <p class="err" role="alert"></p><button class="main">Save changes</button></form>
     <section>
-    <details><summary>How the forecast works</summary><p>The forecast starts at the last wake-up and adds a wake window. The window comes from age, then is spaced to fit the daily naps before bedtime. Windows get longer through the day, and shorter after a nap under 40 minutes. After four logged naps it also shifts toward your baby's own pattern.</p><p class="soft small" style="margin-top:10px">Ranges up to 12 months follow the <a class="link" href="https://health.clevelandclinic.org/wake-windows-by-age">Cleveland Clinic table</a>, smoothed between ages. After 12 months, and for nap lengths, they are this app's own estimates. Wake windows are a rule of thumb, not a proven rule.</p></details>
+    <details><summary>How the forecast works</summary><p>The forecast starts at the last wake-up and adds a wake window. The window comes from age, then is spaced to fit the daily naps before bedtime. Windows get longer through the day, and shorter after a nap under 40 minutes. After four logged naps it also shifts toward your baby's own pattern. If most of your fully logged days show a different number of naps, the app offers to switch. It never switches by itself.</p><p class="soft small" style="margin-top:10px">Ranges up to 12 months follow the <a class="link" href="https://health.clevelandclinic.org/wake-windows-by-age">Cleveland Clinic table</a>, smoothed between ages. After 12 months, and for nap lengths, they are this app's own estimates. Wake windows are a rule of thumb, not a proven rule.</p></details>
     <details><summary>Backup</summary><p>Your log is stored only in this browser. Copy it somewhere safe, or paste a backup to restore it.</p>
       <form id="restore"><textarea id="f-backup" name="text" aria-label="Backup text" placeholder="Paste a backup here"></textarea><p class="err" role="alert"></p>
       <div class="row" style="margin-top:10px"><button type="button" class="alt" data-do="copy">Copy backup</button><button class="alt">Restore</button></div></form></details>
@@ -381,6 +397,18 @@ const actions = {
   'back-15'() { moveStart(15); },
   'type-nap'() { patchActive({ type: 'nap' }); },
   'type-night'() { patchActive({ type: 'night' }); },
+  'naps-switch'() {
+    const s = suggestNaps(state, Date.now()), before = state;
+    if (!s) return;
+    update({ ...state, child: { ...state.child, naps: s.count } });
+    toast(`Now planning ${plural(s.count, 'nap')} a day`, before);
+  },
+  'naps-keep'() {
+    const s = suggestNaps(state, Date.now()), before = state;
+    if (!s) return;
+    update({ ...state, keep: { count: s.count, at: Date.now() } });
+    toast(`Keeping ${plural(s.current, 'nap')} a day`, before);
+  },
   wake() {
     const now = Date.now(), before = state, active = running();
     if (!active) return;

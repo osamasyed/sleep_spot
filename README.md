@@ -27,6 +27,10 @@ Everything the browser needs is in `public/`, so any static host with HTTPS can 
 3. **The last logged wake-up** starts the clock. A nap under 40 minutes shortens the next window.
 4. **The baby's own pattern** shifts windows by up to 25% once four naps have been logged with their previous wake-up.
 
+5. **Different nap count in the log**: when at least four fully logged days in the past week, and three in four of them, agree on another number, the app offers to switch. The parent decides.
+
+Usual nap ranges combine [Nemours KidsHealth](https://www.nemours.org/kidshealth/parents/articles/naps.html), [Healthline](https://www.healthline.com/health/baby/when-do-babies-go-to-one-nap) and [The Bump](https://www.thebump.com/a/how-many-naps-do-babies-need), which do not fully agree: no set number under 4 months, 2 to 4 until 6 months, 2 to 3 until 9 months, 2 until 12 months, 1 to 2 until 18 months, then 1, with many children stopping between 3 and 5 years.
+
 It is general information, not medical advice.
 
 ## Data

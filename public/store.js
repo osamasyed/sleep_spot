@@ -38,6 +38,7 @@ export function parse(text) {
       .filter((s) => s && num(s.start) && (s.end === null || (num(s.end) && s.end > s.start)))
       .map((s) => ({ id: newId(), type: s.type === 'night' ? 'night' : 'nap', start: s.start, end: s.end })),
     anchor: raw.anchor && num(raw.anchor.at) && num(raw.anchor.naps) ? { at: raw.anchor.at, naps: raw.anchor.naps } : null,
+    keep: raw.keep && num(raw.keep.count) && num(raw.keep.at) ? { count: raw.keep.count, at: raw.keep.at } : null,
     sample: raw.sample === true,
   };
 }

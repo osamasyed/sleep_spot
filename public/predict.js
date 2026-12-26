@@ -44,6 +44,16 @@ export function defaultNaps(months) {
   return months < 3 ? 5 : months < 5 ? 4 : months < 8 ? 3 : months < 15 ? 2 : 1;
 }
 
+// [from age in months, fewest, most]. Published guidance varies, so these span
+// Nemours KidsHealth, Healthline and The Bump. Links are in the README.
+const NAP_RANGES = [[4, 2, 4], [6, 2, 3], [9, 2, 2], [12, 1, 2], [18, 1, 1], [36, 0, 1]];
+
+/** Usual naps a day as {lo, hi}, or null for young babies with no set number. */
+export function napRange(months) {
+  const row = NAP_RANGES.findLast(([from]) => months >= from);
+  return row ? { lo: row[1], hi: row[2] } : null;
+}
+
 export const napTarget = (child, at) => child.naps || defaultNaps(ageMonths(child, at));
 
 export function windowRange(months) {
@@ -117,6 +127,51 @@ export function learn(state, now) {
   return { factor, samples };
 }
 
+/**
+ * Nap counts for the past week's fully logged days. A day needs the night before it, the
+ * night after it, and no awake gap so long that a nap was probably left out.
+ */
+export function napDays(state, now) {
+  const sleeps = sorted(state.sleeps).filter((s) => s.end);
+  const days = [];
+  let woke = null, naps = 0, whole = false, prev = null;
+  for (const s of sleeps) {
+    if (prev) {
+      const gap = (s.start - prev.end) / MIN;
+      if (gap > windowRange(ageMonths(state.child, s.start)).hi * 1.35) whole = false;
+    }
+    if (s.type === 'nap') naps++;
+    else {
+      const sameDay = woke !== null && s.start - woke > 8 * 60 * MIN && s.start - woke < 20 * 60 * MIN;
+      if (sameDay && whole && now - s.start < 7 * DAY) days.push(naps);
+      // This night closed the day. Waking in the middle of it does not open a new one.
+      woke = isNightWaking(state.child, s, s.end) ? null : s.end;
+      naps = 0;
+      whole = true;
+    }
+    prev = s;
+  }
+  return days;
+}
+
+/**
+ * Offers a different nap count when at least four full days, and three in four of them,
+ * agree on it. Returns {count, days, of, current, usual} or null. Never changes anything itself.
+ */
+export function suggestNaps(state, now) {
+  const all = napDays(state, now);
+  if (all.length < 4) return null;
+  const tally = new Map();
+  for (const n of all) tally.set(n, (tally.get(n) || 0) + 1);
+  const [count, days] = [...tally].sort((a, b) => b[1] - a[1])[0];
+  const current = napTarget(state.child, now);
+  if (days < 4 || days / all.length < 0.75 || count === current || count < 1 || count > 6) return null;
+  const { keep } = state;
+  if (keep && keep.count === count && now - keep.at < 14 * DAY) return null;
+  const range = napRange(ageMonths(state.child, now));
+  return { count, days, of: all.length, current, usual: !range || (count >= range.lo && count <= range.hi) };
+}
+
 /** One forecast sleep after waking at `woke` with `done` naps behind them. */
 function step(child, { woke, done, lastNap, factor }, now) {
   const months = ageMonths(child, woke);
@@ -169,7 +224,8 @@ function isNightWaking(child, last, now) {
 /**
  * state = { child: {name, birth, due?, naps (0 = by age), wake, bed},
  *           sleeps: [{id, type: 'nap'|'night', start, end|null}],
- *           anchor: {at, naps} }  // the wake-up given during setup
+ *           anchor: {at, naps},     // the wake-up given during setup
+ *           keep?: {count, at} }    // a suggested nap count the parent turned down
  */
 export function predict(state, now) {
   const { child, anchor } = state;

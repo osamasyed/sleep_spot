@@ -38,7 +38,7 @@ button{cursor:pointer;border:0;background:none;min-height:44px;border-radius:14p
 .now p{font-size:18px;font-weight:600}.now .small{font-size:15px;font-weight:500}
 .land{position:absolute;inset:auto 0 0;height:74px;width:100%}
 .awake{text-align:center;margin-bottom:12px;font-size:18px}.early{text-align:center;margin-top:16px;font-size:15px}.chips .alt{flex:1 1 0;padding:0 6px}.ctl{margin-top:20px}.seg{flex:1;background:var(--card);font-weight:600}.seg[aria-pressed=true]{background:var(--ink);color:var(--bg)}.ctl .row{margin-top:10px}
-.notice{background:var(--card);border-radius:18px;padding:14px 16px;margin-top:20px}
+.notice .alt{background:var(--bg)}.notice{background:var(--card);border-radius:18px;padding:14px 16px;margin-top:20px}
 
 .why li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 14px;padding:13px 0;border-top:1px solid var(--line)}
 .why li:first-child{border:0;padding-top:0}.why b{font-weight:700}.why li b:nth-child(2){text-align:end}.why span{grid-column:1/-1;color:var(--soft);font-size:15px}
