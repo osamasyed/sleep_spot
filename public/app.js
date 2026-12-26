@@ -19,6 +19,12 @@ const span = (min) => {
   const m = Math.max(0, Math.round(min)), h = Math.floor(m / 60);
   return h ? `${h} h${m % 60 ? ` ${m % 60} min` : ''}` : `${m} min`;
 };
+// Running clock: 4:09, or 1:04:09 past an hour.
+const ticking = (ms) => {
+  const t = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60;
+  return `${h ? `${h}:${pad(m)}` : m}:${pad(t % 60)}`;
+};
+const timer = (since, now) => `<span role="timer" data-since="${since}">${ticking(now - since)}</span>`;
 const rough = (min) => span(Math.round(min / 15) * 15);
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const ageText = (birth, now) => {
@@ -72,11 +78,10 @@ function dome(p, now) {
 
 function headline(p, now) {
   if (p.status === 'asleep') {
-    const slept = (now - p.active.start) / MIN;
-    return [p.active.type === 'night' ? 'Asleep for the night' : 'Napping', span(slept), `Since ${clock(p.active.start)}`,
-      p.active.type === 'nap' && p.wakeAt > now ? `Often up around ${clock(round5(p.wakeAt))}` : ''];
+    return [p.active.type === 'night' ? 'Asleep for the night' : 'Napping', timer(p.active.start, now), `Since ${clock(p.active.start)}`,
+      p.active.type === 'nap' && p.wakeAt > now ? `Often up by ${clock(round5(p.wakeAt))}` : ''];
   }
-  if (p.status === 'nightwaking') return ['Night waking', span((now - p.lastWake) / MIN), 'awake', 'Keep it dark and settle back to sleep'];
+  if (p.status === 'nightwaking') return ['Night waking', timer(p.lastWake, now), 'awake', 'Keep it dark and settle back to sleep'];
   if (p.status === 'stale') return ['No recent sleep logged', '– –', 'Add the last sleep to restart', 'the forecast'];
   const { kind, at, from, to } = p.next;
   const left = (at - now) / MIN;
@@ -112,8 +117,12 @@ function renderToday() {
   </div>
   <div class="wrap">
     <div class="ctl">
-      <button class="main" data-do="${asleep ? 'wake' : 'sleep'}">${asleep ? 'Woke up' : 'Fell asleep'}</button>
-      <div class="row"><button class="alt" data-do="add">Log a past sleep</button>${asleep ? '<button class="alt" data-do="edit-active">Change start</button>' : ''}</div>
+      ${p.status === 'awake' ? `<p class="awake num">Awake for <b>${timer(p.lastWake, now)}</b></p>` : ''}
+      <button class="main" data-do="${asleep ? 'wake' : 'sleep'}">${asleep ? 'Stop, woke up' : 'Start sleep timer'}</button>
+      ${asleep ? `<div class="pick" role="group" aria-label="Type of sleep">${[['nap', 'Nap'], ['night', 'Night']].map(([v, l]) => `<button class="seg" data-do="type-${v}" aria-pressed="${v === p.active.type}">${l}</button>`).join('')}</div>` : ''}
+      <p class="soft early">${asleep ? 'Fell asleep earlier than that?' : 'Already asleep? Start the timer from'}</p>
+      <div class="row chips">${[5, 10, 15].map((m) => `<button class="alt" ${asleep ? `aria-label="Start ${m} minutes earlier"` : ""} data-do="${asleep ? 'back' : 'ago'}-${m}">${asleep ? `−${m} min` : `${m} min ago`}</button>`).join('')}</div>
+      <div class="row">${asleep ? '<button class="alt" data-do="edit-active">Set exact times</button>' : '<button class="alt" data-do="add">Log a past sleep</button>'}</div>
     </div>
     ${state.sample ? '<p class="notice">You are looking at sample data. <button class="link" data-do="reset">Set up your own baby</button></p>' : ''}
     ${store.persistent ? '' : '<p class="notice">This browser is blocking storage, so the log will be lost when you close the page.</p>'}
@@ -155,7 +164,7 @@ function renderLog() {
       <div class="strip" aria-hidden="true">${day.parts.map((x) => `<i class="${x.type}" style="left:${((x.a - d) / len) * 100}%;width:${((x.b - x.a) / len) * 100}%"></i>`).join('')}</div>
       <div class="hours" aria-hidden="true"><span>12 AM</span><span>6 AM</span><span>Noon</span><span>6 PM</span><span>12 AM</span></div>
       <ul class="day">${list.map(entryRow).join('')}</ul></section>`;
-    }).join('') : '<p class="notice">No sleep logged yet. Tap Fell asleep on the Today screen, or add a past sleep here.</p>'}
+    }).join('') : '<p class="notice">No sleep logged yet. Start the sleep timer on the Today screen, or add a past sleep here.</p>'}
     ${days.length > shownDays ? '<section><button class="alt" data-do="more">Show earlier days</button></section>' : ''}
   </div>`;
 }
@@ -331,23 +340,60 @@ function render() {
   views[tab]();
 }
 
+/* ---------- Live timer ---------- */
+
+// The timer is just a sleep with a start and no end, so it keeps going when the
+// phone locks, the page closes or the browser restarts.
+const running = () => state.sleeps.find((s) => !s.end);
+
+function patchActive(change) {
+  const active = running();
+  if (active) update({ ...state, sleeps: state.sleeps.map((s) => (s === active ? { ...s, ...change } : s)) });
+}
+
+function startTimer(minutesAgo) {
+  if (running()) return;
+  const now = Date.now(), before = state, start = now - minutesAgo * MIN, type = guessType(state, start);
+  const problem = checkSleep(state.sleeps, { id: null, start, end: null }, now);
+  if (problem) return toast(problem);
+  update({ ...state, sleeps: [...state.sleeps, { id: store.newId(), type, start, end: null }] });
+  scrollTo(0, 0);
+  toast(type === 'night' ? 'Night timer started' : 'Nap timer started', before);
+}
+
+function moveStart(minutes) {
+  const active = running();
+  if (!active) return;
+  const before = state, start = active.start - minutes * MIN;
+  const problem = checkSleep(state.sleeps, { ...active, start }, Date.now());
+  if (problem) return toast(problem);
+  patchActive({ start });
+  toast(`Start moved to ${clock(start)}`, before);
+}
+
 const actions = {
-  sleep() {
-    const now = Date.now(), before = state, type = guessType(state, now);
-    const problem = checkSleep(state.sleeps, { id: null, start: now, end: null }, now);
-    if (problem) return toast(problem);
-    update({ ...state, sleeps: [...state.sleeps, { id: store.newId(), type, start: now, end: null }] });
-    toast(type === 'night' ? 'Night sleep started' : 'Nap started', before);
-  },
+  sleep() { startTimer(0); },
+  'ago-5'() { startTimer(5); },
+  'ago-10'() { startTimer(10); },
+  'ago-15'() { startTimer(15); },
+  'back-5'() { moveStart(5); },
+  'back-10'() { moveStart(10); },
+  'back-15'() { moveStart(15); },
+  'type-nap'() { patchActive({ type: 'nap' }); },
+  'type-night'() { patchActive({ type: 'night' }); },
   wake() {
-    const now = Date.now(), before = state, active = state.sleeps.find((s) => !s.end);
-    if (!active || now - active.start < MIN) return toast('That was under a minute. Use Change start to fix the time.');
+    const now = Date.now(), before = state, active = running();
+    if (!active) return;
+    if (now - active.start < MIN) {
+      update({ ...state, sleeps: state.sleeps.filter((s) => s !== active) });
+      return toast('Under a minute, so not saved', before);
+    }
     if (now - active.start > 16 * HOUR) { toast('That is over 16 hours. Set the real wake-up time.'); return openSheet(active); }
-    update({ ...state, sleeps: state.sleeps.map((s) => (s === active ? { ...s, end: now } : s)) });
-    toast(`Woke up after ${span((now - active.start) / MIN)}`, before);
+    patchActive({ end: now });
+    toast(`${active.type === 'night' ? 'Night' : 'Nap'} saved: ${span((now - active.start) / MIN)}`, before);
   },
   add() { openSheet(null); },
-  'edit-active'() { const a = state.sleeps.find((s) => !s.end); if (a) openSheet(a); },
+  'edit-active'() { const a = running(); if (a) openSheet(a); },
   more() { shownDays += 14; render(); },
   sample() { tab = 'today'; update(sample()); scrollTo(0, 0); },
   reset() { const before = state; tab = 'today'; update(null); scrollTo(0, 0); toast('Profile and log deleted', before); },
@@ -394,10 +440,25 @@ view.addEventListener('submit', (e) => {
   scrollTo(0, 0);
 });
 
-// Keep the countdown current without disturbing the other screens.
-const tick = () => { if (state && tab === 'today' && !sheet.open && !document.hidden) renderToday(); };
-setInterval(tick, 20_000);
-document.addEventListener('visibilitychange', tick);
+// Every second only the running clocks change. The whole screen is redrawn every 20 seconds
+// for the forecast, but not under a finger, which would swallow the tap.
+let pressed = false;
+addEventListener('pointerdown', () => { pressed = true; });
+for (const type of ['pointerup', 'pointercancel']) addEventListener(type, () => setTimeout(() => { pressed = false; }));
+const showsToday = () => state && tab === 'today' && !document.hidden;
+function redraw() {
+  if (!showsToday() || sheet.open || pressed) return;
+  const focused = document.activeElement?.dataset?.do;
+  renderToday();
+  if (focused) $(`[data-do="${focused}"]`, view)?.focus({ preventScroll: true });
+}
+setInterval(() => {
+  if (!showsToday()) return;
+  const now = Date.now();
+  for (const el of view.querySelectorAll('[data-since]')) el.textContent = ticking(now - Number(el.dataset.since));
+}, 1000);
+setInterval(redraw, 20_000);
+document.addEventListener('visibilitychange', () => { pressed = false; redraw(); });
 // Another tab of this app saved something: show it.
 addEventListener('storage', () => { state = store.load(); render(); });
 

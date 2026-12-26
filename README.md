@@ -2,7 +2,7 @@
 
 A phone-friendly web app that forecasts a baby's next nap or bedtime. "Napcast" is a working name.
 
-- **Today**: the next sleep, a one-tap Fell asleep / Woke up button, the reasons behind the time, and the rest of the day.
+- **Today**: the next sleep, a live sleep timer (keeps running when the page is closed), the reasons behind the time, and the rest of the day.
 - **Log**: every sleep by day. Add, edit, delete, undo.
 - **Trends**: the last seven days against recommended sleep.
 - **Child**: age, naps a day, usual wake-up and bedtime, backup.
