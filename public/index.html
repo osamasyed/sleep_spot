@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Napcast</title>
+<meta name="claude:search" content="A baby sleep tracker that forecasts the next nap or bedtime. A parent logs sleep with one button, sees the day drawn as a sun crossing the sky, edits past sleeps, reviews weekly totals and sets nap count and bedtime. Also known as a nap predictor or wake window calculator.">
+<meta name="description" content="Forecasts your baby's next nap or bedtime from age, logged sleep and nap count.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#a9dcf0" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#251a38" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Napcast">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<main id="view"></main>
+<nav id="tabs" aria-label="Main" hidden></nav>
+<div id="toast" role="status" aria-live="polite"></div>
+<dialog id="sheet"></dialog>
+<noscript>Napcast needs JavaScript to run.</noscript>
+<script type="module" src="app.js"></script>
+</body>
+</html>
